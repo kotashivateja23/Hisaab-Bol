@@ -1,0 +1,185 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isSignedIn()
+        && request.auth.uid == userId
+        && request.auth.token.email_verified == true;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'preferredLanguage', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'preferredLanguage', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 100
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 200
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.preferredLanguage in ['te', 'hi', 'ta', 'mr', 'en']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidContractor(data, userId, contractorId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'createdAt'])
+        && data.id is string
+        && data.id == contractorId
+        && isValidId(data.id)
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 100
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLedgerEntry(data, userId, entryId) {
+      return data.keys().hasAll(['id', 'ownerId', 'contractorId', 'contractorName', 'localDate', 'type', 'amount', 'draftId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'contractorId', 'contractorName', 'localDate', 'type', 'amount', 'draftId', 'createdAt', 'updatedAt'])
+        && data.id is string
+        && data.id == entryId
+        && isValidId(data.id)
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.contractorId is string
+        && isValidId(data.contractorId)
+        && data.contractorName is string
+        && data.contractorName.size() >= 1
+        && data.contractorName.size() <= 100
+        && data.localDate is string
+        && data.localDate.size() == 10
+        && data.localDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.type in ['earnings', 'payment']
+        && data.amount is number
+        && data.amount > 0
+        && data.amount <= 10000000
+        && data.draftId is string
+        && data.draftId.size() >= 1
+        && data.draftId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // User profile (PII strictly isolated to verified owner)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isVerifiedOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'preferredLanguage', 'updatedAt'])
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+
+      // Private contractors subcollection
+      match /contractors/{contractorId} {
+        allow get: if isValidId(userId)
+          && isValidId(contractorId)
+          && isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow list: if isVerifiedOwner(userId)
+          && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(contractorId)
+          && isVerifiedOwner(userId)
+          && isValidContractor(incoming(), userId, contractorId)
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isValidId(userId)
+          && isValidId(contractorId)
+          && isVerifiedOwner(userId)
+          && isValidContractor(incoming(), userId, contractorId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name'])
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt;
+
+        allow delete: if isValidId(userId)
+          && isValidId(contractorId)
+          && isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // Private ledger entries subcollection
+      match /entries/{entryId} {
+        allow get: if isValidId(userId)
+          && isValidId(entryId)
+          && isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow list: if isVerifiedOwner(userId)
+          && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(entryId)
+          && isVerifiedOwner(userId)
+          && isValidLedgerEntry(incoming(), userId, entryId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/contractors/$(incoming().contractorId));
+
+        allow update: if isValidId(userId)
+          && isValidId(entryId)
+          && isVerifiedOwner(userId)
+          && isValidLedgerEntry(incoming(), userId, entryId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['amount', 'type', 'localDate', 'contractorName', 'updatedAt'])
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().contractorId == existing().contractorId
+          && incoming().draftId == existing().draftId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time;
+
+        allow delete: if isValidId(userId)
+          && isValidId(entryId)
+          && isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

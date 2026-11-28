@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="112" fill="#C2410C" />
+  <rect x="32" y="32" width="448" height="448" rx="92" fill="none" stroke="#FDBA74" stroke-opacity="0.35" stroke-width="6" />
+  <g fill="#FFFFFF">
+    <!-- Microphone capsule -->
+    <rect x="216" y="108" width="80" height="148" rx="40" />
+    <!-- Microphone arc -->
+    <path d="M168 214v18c0 48.6 39.4 88 88 88s88-39.4 88-88v-18h26v18c0 58.6-44.2 106.9-101 113.3V386h48v26H195v-26h48v-40.7c-56.8-6.4-101-54.7-101-113.3v-18h26z" />
+    <!-- Rupee / ledger bar accent -->
+    <rect x="172" y="424" width="168" height="14" rx="7" fill="#FED7AA" />
+  </g>
+</svg>
