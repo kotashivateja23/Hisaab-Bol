@@ -40,6 +40,17 @@ Voice-first daily wage and payment ledger in Telugu (Telangana), Hindi, Tamil, M
    docker compose --profile prod up --build -d
    ```
 
+## Keeping API Keys Out of GitHub
+
+- `GEMINI_API_KEY` stays strictly server-side via environment variables or `.env` (all `.env*` files are gitignored).
+- `firebase-applet-config.json` is gitignored so Firebase config keys are not pushed to GitHub. Copy `firebase-applet-config.example.json` to `firebase-applet-config.json` locally (or set `VITE_FIREBASE_*` in `.env`).
+- If `firebase-applet-config.json` was already committed to an existing GitHub repository, untrack it from Git without deleting your local file:
+  ```bash
+  git rm --cached firebase-applet-config.json
+  git commit -m "Remove firebase config with API key from Git tracking"
+  git push
+  ```
+
 ## Testing on an Android Phone
 
 - Open the hosted HTTPS URL (or `http://<your-lan-ip>:3000` over local Wi-Fi — Chrome requires HTTPS for microphone access on non-localhost origins, or enable `chrome://flags/#unsafely-treat-insecure-origin-as-secure` for LAN testing).
